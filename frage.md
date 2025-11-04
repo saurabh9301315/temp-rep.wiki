@@ -1,69 +1,112 @@
-<core:FragmentDefinition
-    xmlns="sap.m"
-    xmlns:core="sap.ui.core">
-    <Dialog
-        id="idChangeLogDialog"
-        title="Change Log"
-        draggable="true"
-        resizable="true"
-        contentWidth="150%"
-        contentHeight="90%"
-        stretch="{device>/system/phone}">
-        <Table items="{path: 'mainModel>/changeLog'}">
-            <columns>
-                <Column width="7rem" hAlign="Center">
-                    <Text text="Work Order" />
-                </Column>
+   onOpenChangeLog: function (oEvent) {
 
-                <Column width="6rem" hAlign="Center">
-                    <Text text="Operation" />
-                </Column>
+           
+            // extra code
+             const oThat = this;
+                  const oView = this.getView();
+            const oMainModel = this.fnGetMainModel();
 
-                <Column width="6rem" hAlign="Center">
-                    <Text text="Date" />
-                </Column>
-                <Column width="9rem" hAlign="Center">
-                    <Text text="FLS" />
-                </Column>
-                <Column width="9rem" hAlign="Center">
-                    <Text text="Labor Code" />
-                </Column>
+            // Get User Input Values for WORK_ORDER or OP_NUMBER
+            const sRowPath = oEvent.getSource().getParent().getBindingContextPath();
+            const sWorkOrder = oMainModel.getProperty(sRowPath + "/Order");
+            const sOperationNum = oMainModel.getProperty(sRowPath + "/Vornr");
+            const sFls =  oMainModel.getProperty(sRowPath + "/Zfls");
+            const sLab = oMainModel.getProperty(sRowPath + "/ZlabCode");
+            const sDate = oMainModel.getProperty(sRowPath + "/Ztsdat");
+           
 
-                <Column width="25rem" >
-                    <Text text="Activity" />
-                </Column>
+    // Load Change Log Fragment
+    if (!this._pChangeLogDialog) {
+        this._pChangeLogDialog = sap.ui.core.Fragment.load({
+            id: oView.getId(),
+            name: "com.infineum.cms.timesheet.view.fragments.ChangeLog",
+            controller: this
+        }).then(function (oDialog) {
+            oView.addDependent(oDialog);
+            return oDialog;
+        });
+    }
 
-                <Column width="6rem" hAlign="Center">
-                    <Text text="User" />
-                </Column>
+    this._pChangeLogDialog.then((oDialog) => {
+        const oPayload = {
+           
+            Flag: "T",
+            CL_CHGLOG_HdrToReqNav: [
+                {
+                    WoNumber: sWorkOrder,
+                    OpNo: sOperationNum,
+                    Zdate: sDate || "/Date(1758672000000)/",
+                    Zfls: sFls,
+                    LabCode: sLab || "I.AGATID",
+                    WsNumber:""
+                }
+            ],
+            CL_CHGLOG_HdrToResNav: []
+        };
+ const oModel = this.getView().getModel();
+      oModel.create("/CL_CHGLOG_HDRSet", oPayload, {
+            success: function (oData) {
+                oThat.oBusyDialog.hide();
 
-                <Column width="5rem" hAlign="Center">
-                    <Text text="Date" />
-                </Column>
+                const aResults = oData.CL_CHGLOG_HdrToResNav?.results || [];
 
-                <Column width="6rem" hAlign="Center">
-                    <Text text="Time" />
-                </Column>
-            </columns>
-            <items>
-                <ColumnListItem>
-                    <Text text="{mainModel>WorkOrder}" />
-                    <Text text="{mainModel>Operation}" />
-                    <Text
-                        text="{path: 'mainModel>WSDate', type: 'sap.ui.model.type.Date', formatOptions: {pattern: 'dd.MM.yyyy'}}" />
-                    <Text text="{mainModel>Zfls}" />
-                    <Text text="{mainModel>LabCode}" />
-                    <Text text="{mainModel>Activity}" wrapping="true" />
-                    <Text text="{mainModel>User}" />
-                    <Text
-                        text="{path: 'mainModel>Time', type: 'sap.ui.model.type.Date', formatOptions: {pattern: 'dd.MM.yyyy'}}" />
-                    <Text text="{mainModel>CreatedAt}" />
-                </ColumnListItem>
-            </items>
-        </Table>
+                const formatTime = (timeValue) => {
+                    if (!timeValue) return "";
+                    if (typeof timeValue === "string") {
+                        const match = timeValue.match(/PT(\d+)H(\d+)M(\d+)S/);
+                        if (match) {
+                            const h = match[1].padStart(2, "0");
+                            const m = match[2].padStart(2, "0");
+                            const s = match[3].padStart(2, "0");
+                            return `${h}:${m}:${s}`;
+                        }
+                        return timeValue;
+                    }
+                    if (typeof timeValue === "object" && timeValue.ms !== undefined) {
+                        const totalSeconds = Math.floor(timeValue.ms / 1000);
+                        const h = Math.floor(totalSeconds / 3600).toString().padStart(2, "0");
+                        const m = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, "0");
+                        const s = (totalSeconds % 60).toString().padStart(2, "0");
+                        return `${h}:${m}:${s}`;
+                    }
+                    if (typeof timeValue === "number") {
+                        const totalSeconds = Math.floor(timeValue / 1000);
+                        const h = Math.floor(totalSeconds / 3600).toString().padStart(2, "0");
+                        const m = Math.floor((totalSeconds % 3600) / 60).toString().padStart(2, "0");
+                        const s = (totalSeconds % 60).toString().padStart(2, "0");
+                        return `${h}:${m}:${s}`;
+                    }
+                    return "";
+                };
 
-        <endButton>
-            <Button text="Close" press=".onCloseChangeLog" />
-        </endButton>
-    </Dialog>
-</core:FragmentDefinition>
+                const aChangeLogData = aResults.map(item => ({
+                    WorkOrder: item.WoNumber,
+                    Operation: item.OpNo,
+                    Zfls: item.Zfls,
+                    WSDate: item.Zdate,
+                    LabCode:item.LabCode,
+                    Activity: item.Activity,
+                    User: item.CreatedBy,
+                    Time: item.CreatedOn,
+                    CreatedAt: formatTime(item.CreatedAt)
+                }));
+
+                oMainModel.setProperty("/changeLog", aChangeLogData);
+                oDialog.open();
+            },
+            error: function (oError) {
+                oThat.oBusyDialog.hide();
+                sap.m.MessageToast.show("Failed to fetch Change Log data");
+                console.error("Change Log Error:", oError);
+            }
+        });
+    });
+},
+
+        onCloseChangeLog: function () {
+            if (this._pChangeLogDialog) {
+                this._pChangeLogDialog.then(function (oDialog) {
+                    oDialog.close();
+                });
+            }
+        },
